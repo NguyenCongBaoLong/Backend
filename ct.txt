@@ -1,0 +1,224 @@
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.AspNetCore.OData.Query; // ⚡ Thêm dòng này
+using CookingRecipesAPI.Models;
+using CookingRecipesAPI.DTOs;
+
+namespace CookingRecipesAPI.Controllers
+{
+    [Route("api/[controller]")]
+    [ApiController]
+    public class RecipesController : ControllerBase
+    {
+        private readonly Prn232ProjectContext _context;
+
+        public RecipesController(Prn232ProjectContext context)
+        {
+            _context = context;
+        }
+
+       
+        [HttpGet]
+        [EnableQuery] 
+        public IQueryable<RecipeDTO> GetRecipes()
+        {
+            return _context.Recipes
+                .Include(r => r.Category)
+                .Include(r => r.RecipeIngredients)
+                    .ThenInclude(ri => ri.Ingredient)
+                .Select(r => new RecipeDTO
+                {
+                    RecipeId = r.RecipeId,
+                    Title = r.Title,
+                    Description = r.Description,
+                    CookingSteps = r.CookingSteps,
+                    ImageUrl = r.ImageUrl,
+                    CookingTime = r.CookingTime,
+                    CreatedAt = r.CreatedAt,
+                    CategoryInfo = new CategoryInfo
+                    {
+                        CategoryId = r.Category.CategoryId,
+                        CategoryName = r.Category.CategoryName
+                    },
+                    Ingredients = r.RecipeIngredients.Select(ri => new IngredientInfo
+                    {
+                        IngredientId = ri.Ingredient.IngredientId,
+                        IngredientName = ri.Ingredient.IngredientName,
+                        Quantity = ri.Quantity
+                    }).ToList(),
+                });
+        }
+
+        
+        [HttpGet("{id}")]
+        public async Task<ActionResult<RecipeDTO>> GetRecipe(int id)
+        {
+            var recipe = await _context.Recipes
+                .Include(r => r.Category)
+                .Include(r => r.RecipeIngredients)
+                    .ThenInclude(ri => ri.Ingredient)
+                .Where(r => r.RecipeId == id)
+                .Select(r => new RecipeDTO
+                {
+                    RecipeId = r.RecipeId,
+                    Title = r.Title,
+                    Description = r.Description,
+                    CookingSteps = r.CookingSteps,
+                    ImageUrl = r.ImageUrl,
+                    CookingTime = r.CookingTime,
+                    CreatedAt = r.CreatedAt,
+                    CategoryInfo = new CategoryInfo
+                    {
+                        CategoryId = r.Category.CategoryId,
+                        CategoryName = r.Category.CategoryName
+                    },
+                    Ingredients = r.RecipeIngredients.Select(ri => new IngredientInfo
+                    {
+                        IngredientId = ri.Ingredient.IngredientId,
+                        IngredientName = ri.Ingredient.IngredientName,
+                        Quantity = ri.Quantity
+                    }).ToList()
+                })
+                .FirstOrDefaultAsync();
+
+            if (recipe == null)
+                return NotFound();
+
+            return Ok(recipe);
+        }
+
+        
+        [HttpPost]
+        public async Task<ActionResult<Recipe>> CreateRecipe(CreateRecipeDTO dto)
+        {
+            if (!ModelState.IsValid)
+                return BadRequest(ModelState);
+
+            var category = await _context.Categories.FindAsync(dto.CategoryId);
+            if (category == null)
+                return BadRequest("Invalid CategoryId");
+
+            var recipe = new Recipe
+            {
+                Title = dto.Title,
+                Description = dto.Description,
+                CookingSteps = dto.CookingSteps,
+                ImageUrl = dto.ImageUrl,
+                CookingTime = dto.CookingTime,
+                CreatedAt = DateTime.Now,
+                CategoryId = dto.CategoryId
+            };
+
+            _context.Recipes.Add(recipe);
+            await _context.SaveChangesAsync();
+
+            return CreatedAtAction(nameof(GetRecipe), new { id = recipe.RecipeId }, recipe);
+        }
+
+        
+        [HttpPut("{id}")]
+        public async Task<IActionResult> UpdateRecipe(int id, UpdateRecipeDTO dto)
+        {
+            if (!ModelState.IsValid)
+                return BadRequest(ModelState);
+
+            var recipe = await _context.Recipes.FindAsync(id);
+            if (recipe == null)
+                return NotFound();
+
+            recipe.Title = dto.Title;
+            recipe.Description = dto.Description;
+            recipe.CookingSteps = dto.CookingSteps;
+            recipe.ImageUrl = dto.ImageUrl;
+            recipe.CookingTime = dto.CookingTime;
+            recipe.CategoryId = dto.CategoryId;
+
+            _context.Entry(recipe).State = EntityState.Modified;
+            await _context.SaveChangesAsync();
+
+            return NoContent();
+        }
+
+        
+        [HttpDelete("{id}")]
+        public async Task<IActionResult> DeleteRecipe(int id)
+        {
+            var recipe = await _context.Recipes.FindAsync(id);
+            if (recipe == null)
+                return NotFound();
+
+            _context.Recipes.Remove(recipe);
+            await _context.SaveChangesAsync();
+
+            return NoContent();
+        }
+
+        
+        [HttpGet("search")]
+        public async Task<ActionResult<IEnumerable<RecipeDTO>>> SearchRecipes([FromQuery] string keyword)
+        {
+            if (string.IsNullOrWhiteSpace(keyword))
+            {
+                return await _context.Recipes
+                    .Include(r => r.Category)
+                    .Include(r => r.RecipeIngredients)
+                        .ThenInclude(ri => ri.Ingredient)
+                    .Select(r => new RecipeDTO
+                    {
+                        RecipeId = r.RecipeId,
+                        Title = r.Title,
+                        Description = r.Description,
+                        CookingSteps = r.CookingSteps,
+                        ImageUrl = r.ImageUrl,
+                        CookingTime = r.CookingTime,
+                        CreatedAt = r.CreatedAt,
+                        CategoryInfo = new CategoryInfo
+                        {
+                            CategoryId = r.Category.CategoryId,
+                            CategoryName = r.Category.CategoryName
+                        },
+                        Ingredients = r.RecipeIngredients.Select(ri => new IngredientInfo
+                        {
+                            IngredientId = ri.Ingredient.IngredientId,
+                            IngredientName = ri.Ingredient.IngredientName,
+                            Quantity = ri.Quantity
+                        }).ToList()
+                    })
+                    .ToListAsync();
+            }
+
+            var recipes = await _context.Recipes
+                .Include(r => r.Category)
+                .Include(r => r.RecipeIngredients)
+                    .ThenInclude(ri => ri.Ingredient)
+                .Where(r => r.Title.Contains(keyword))
+                .Select(r => new RecipeDTO
+                {
+                    RecipeId = r.RecipeId,
+                    Title = r.Title,
+                    Description = r.Description,
+                    CookingSteps = r.CookingSteps,
+                    ImageUrl = r.ImageUrl,
+                    CookingTime = r.CookingTime,
+                    CreatedAt = r.CreatedAt,
+                    CategoryInfo = new CategoryInfo
+                    {
+                        CategoryId = r.Category.CategoryId,
+                        CategoryName = r.Category.CategoryName
+                    },
+                    Ingredients = r.RecipeIngredients.Select(ri => new IngredientInfo
+                    {
+                        IngredientId = ri.Ingredient.IngredientId,
+                        IngredientName = ri.Ingredient.IngredientName,
+                        Quantity = ri.Quantity
+                    }).ToList()
+                })
+                .ToListAsync();
+
+            if (recipes == null || recipes.Count == 0)
+                return NotFound($"Không tìm thấy công thức nào chứa từ khóa '{keyword}'.");
+
+            return Ok(recipes);
+        }
+    }
+}
